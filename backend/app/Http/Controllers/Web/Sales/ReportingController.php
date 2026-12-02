@@ -19,7 +19,7 @@ class ReportingController extends Controller
         // ── KPIs ──────────────────────────────────────────────────────────
         $totalQuotations = Quotation::whereBetween('quotation_date', [$dateFrom, $dateTo])->count();
         $totalSO         = SalesOrder::whereBetween('order_date', [$dateFrom, $dateTo])->count();
-        $confirmedSO     = SalesOrder::where('status', 'Confirmed')
+        $confirmedSO     = SalesOrder::whereIn('status', ['Confirmed', 'Done'])
             ->whereBetween('order_date', [$dateFrom, $dateTo])->count();
         $totalSalesValue = SalesOrder::whereIn('status', ['Confirmed', 'Done'])
             ->whereBetween('order_date', [$dateFrom, $dateTo])->sum('gross_amount');
@@ -28,7 +28,7 @@ class ReportingController extends Controller
             ? round(($confirmedSO / $totalQuotations) * 100, 1) : 0;
 
         // ── By Customer ──────────────────────────────────────────────────
-        $byCustomer = SalesOrder::with('customer')
+        $byCustomerRaw = SalesOrder::with('customer')
             ->whereIn('status', ['Confirmed', 'Done'])
             ->whereBetween('order_date', [$dateFrom, $dateTo])
             ->selectRaw('customer_id, COUNT(*) as order_count, SUM(gross_amount) as total')
@@ -36,27 +36,54 @@ class ReportingController extends Controller
             ->orderByDesc('total')
             ->limit(10)->get();
 
+        $salesByCustomer = $byCustomerRaw->map(function ($item) {
+            return [
+                'customer_name' => $item->customer?->name ?? 'Pelanggan #' . $item->customer_id,
+                'order_count'   => (int) $item->order_count,
+                'total_value'   => (float) $item->total,
+            ];
+        })->toArray();
+
         // ── By Month (last 6 months) ──────────────────────────────────────
-        $byMonth = SalesOrder::whereIn('status', ['Confirmed', 'Done'])
-            ->where('order_date', '>=', now()->subMonths(6)->toDateString())
-            ->selectRaw("strftime('%Y-%m', order_date) as month, COUNT(*) as count, SUM(gross_amount) as total")
+        $driver = DB::getDriverName();
+        $monthExpr = $driver === 'sqlite'
+            ? "strftime('%Y-%m', order_date)"
+            : "DATE_FORMAT(order_date, '%Y-%m')";
+
+        $byMonthRaw = SalesOrder::whereIn('status', ['Confirmed', 'Done'])
+            ->where('order_date', '>=', now()->subMonths(6)->startOfMonth()->toDateString())
+            ->selectRaw("{$monthExpr} as month, COUNT(*) as order_count, SUM(gross_amount) as total_value")
             ->groupBy('month')
             ->orderBy('month')
             ->get();
 
+        $monthlyTrend = $byMonthRaw->map(function ($item) {
+            return [
+                'month'       => $item->month,
+                'order_count' => (int) $item->order_count,
+                'total_value' => (float) $item->total_value,
+            ];
+        })->toArray();
+
         // ── Recent SOs ────────────────────────────────────────────────────
-        $recentSO = SalesOrder::with('customer')
+        $recentOrders = SalesOrder::with('customer')
             ->orderByDesc('order_date')->orderByDesc('id')->limit(10)->get();
+        $recentSO = $recentOrders;
 
         // ── Pending Quotations ────────────────────────────────────────────
-        $pendingQ = Quotation::with('customer')
+        $pendingQuotationsList = Quotation::with('customer')
             ->whereIn('status', ['Draft', 'Sent'])
             ->orderByDesc('quotation_date')->limit(10)->get();
+        $pendingQ = $pendingQuotationsList;
 
         return view('sales.reports.index', compact(
             'totalQuotations', 'totalSO', 'confirmedSO', 'totalSalesValue',
-            'pendingQuotations', 'conversionRate', 'byCustomer', 'byMonth',
-            'recentSO', 'pendingQ', 'dateFrom', 'dateTo'
+            'pendingQuotations', 'conversionRate',
+            'salesByCustomer', 'byCustomerRaw',
+            'monthlyTrend',
+            'recentOrders', 'recentSO',
+            'pendingQuotationsList', 'pendingQ',
+            'dateFrom', 'dateTo'
         ));
     }
 }
