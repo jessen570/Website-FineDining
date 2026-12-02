@@ -24,6 +24,7 @@ backend/.env.backup
 backend/.env.production
 backend/.phpunit.result.cache
 backend/database/*.sqlite
+!backend/database/vercel_demo.sqlite
 backend/database/*.sqlite-journal
 
 # Frontend (React + Vite)

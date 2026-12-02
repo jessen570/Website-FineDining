@@ -31,6 +31,7 @@
   "env": {
     "APP_NAME": "Maison Aster ERP",
     "APP_ENV": "production",
+    "APP_KEY": "base64:BfsyHIZJBorEJPerd+nQM63rn/A1BrJMgW5B13R1F6s=",
     "APP_DEBUG": "false",
     "APP_CONFIG_CACHE": "/tmp/config.php",
     "APP_EVENTS_CACHE": "/tmp/events.php",
